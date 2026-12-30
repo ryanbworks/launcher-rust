@@ -1,0 +1,13 @@
+# Compilação do Rust.
+/target/
+
+# Dados de teste e telas geradas.
+/dados/
+/telas/
+
+# Arquivos locais do editor e do sistema.
+.idea/
+.vs/
+.vscode/
+.DS_Store
+Thumbs.db
