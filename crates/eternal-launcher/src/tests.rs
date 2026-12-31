@@ -378,7 +378,11 @@ fn only_the_server_asks_how_heavy_the_game_should_be() {
     let mut window = open("desempenho", (1280.0, 800.0));
     assert!(window.query_by_label("Equilibrado").is_none());
     click(&mut window, Role::Tab, "Eternal Realms");
+    let realms = eternal_core::instance::Instance::realms();
+    app(&mut window).realms_memory = Some(7168);
+    assert_eq!(app(&mut window).memory_for(&realms), (2048, 7168));
     click(&mut window, Role::RadioButton, "Leve");
+    assert_eq!(app(&mut window).memory_for(&realms), (1024, 3072));
     assert_eq!(app(&mut window).profile.map(|profile| profile.name()), Some("Leve"));
     click(&mut window, Role::Tab, "Minecraft");
     assert!(window.query_by_label("Equilibrado").is_none());

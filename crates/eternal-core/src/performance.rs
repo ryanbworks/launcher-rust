@@ -26,6 +26,15 @@ pub enum Profile {
     Maximum,
 }
 
+/// What the player chose in the launcher in C++, which had a number besides the profiles.
+pub(crate) const KEPT_MEMORY: &str = "realmsMemory";
+
+/// The memory of Eternal Realms that came from there, until the player picks a profile here.
+pub fn kept_memory(paths: &Paths) -> Option<u32> {
+    let megabytes = state::read(paths, KEPT_MEMORY)?.as_u64()?;
+    (1024..=65536).contains(&megabytes).then_some(megabytes as u32)
+}
+
 impl Profile {
     pub const ALL: [Self; 3] = [Self::Light, Self::Balanced, Self::Maximum];
 
@@ -48,6 +57,9 @@ impl Profile {
         Self::ALL.into_iter().find(|profile| saved == profile.id())
     }
     pub fn save(self, paths: &Paths) -> Result<()> {
+        if kept_memory(paths).is_some() {
+            state::write(paths, KEPT_MEMORY, serde_json::Value::Null)?;
+        }
         state::write(paths, "performanceProfile", self.id().into())
     }
 

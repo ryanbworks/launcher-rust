@@ -40,13 +40,29 @@ fn until_it_closes(game: &mut Game) -> Ending {
 }
 
 impl App {
+    /// Whether something else has to happen before this game is touched. The player is told.
+    fn not_now(&mut self, instance: &Instance) -> bool {
+        if self.update.installing().is_some() {
+            self.say("O launcher está se atualizando e já volta.", false);
+            return true;
+        }
+        let away = self.paths.realms_out_of_reach().filter(|_| instance.id == REALMS_ID).map(|folder| folder.display().to_string());
+        if let Some(folder) = &away {
+            self.say(
+                format!("O Eternal Realms está em {folder}, e esse disco não foi encontrado. Conecte e abra o launcher de novo."),
+                true,
+            );
+        }
+        away.is_some()
+    }
+
     /// The JOGAR button. Asks who is playing first when that is not known.
     pub fn play(&mut self, instance: Instance, destination: Option<Destination>) {
         if self.play.is_some() {
             return;
         }
-        if self.update.installing().is_some() {
-            return self.say("O launcher está se atualizando e já volta.", false);
+        if self.not_now(&instance) {
+            return;
         }
         if instance.horizon {
             return self.start_horizon(instance, destination);
@@ -173,7 +189,7 @@ impl App {
     /// Hashes every file again and downloads the damaged ones, without opening the game.
     /// Horizon checks its own files, so there it looks for a newer version.
     pub fn repair(&mut self, mut instance: Instance) {
-        if self.play.is_some() {
+        if self.play.is_some() || self.not_now(&instance) {
             return;
         }
         let task = Arc::new(Task::default());
@@ -189,6 +205,10 @@ impl App {
     pub fn memory_for(&self, instance: &Instance) -> (u32, u32) {
         match instance.memory {
             Some(maximum) => (maximum.min(2048), maximum),
+            None if instance.id == REALMS_ID && self.realms_memory.is_some() => {
+                let maximum = self.realms_memory.unwrap_or_default();
+                (maximum.min(2048), maximum)
+            }
             None if instance.id == REALMS_ID => self.profile.unwrap_or(Profile::Balanced).memory(self.physical_memory),
             None if self.settings.memory.is_some() => {
                 let maximum = self.settings.memory.unwrap_or_default();

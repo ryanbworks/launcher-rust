@@ -7,13 +7,16 @@
 use crate::boost::Boost;
 use crate::instance::Instance;
 use crate::paths::Paths;
-use crate::{account, state};
+use crate::performance::{KEPT_MEMORY, Profile};
+use crate::{account, platform, state};
 use anyhow::Result;
 use serde_json::{Value, json};
 use std::path::Path;
 
 /// The 1.8.9 already went to the shelf once. If the player removes it, it does not come back.
 const CLASSIC: &str = "previousClassic";
+/// The last version of the launcher in C++ that opened here. This one does not write it.
+const VERSION: &str = "lastSeenVersion";
 
 /// Puts everything where this version looks for it. Runs before anything reads the folder.
 pub fn arrange(paths: &Paths) {
@@ -33,7 +36,8 @@ pub fn arrange(paths: &Paths) {
         }
     }
     type Convert = fn(&str) -> Option<Value>;
-    let files: [(&str, &str, Convert); 3] = [
+    let files: [(&str, &str, Convert); 4] = [
+        ("last-version.txt", VERSION, first_line),
         ("nickname.txt", "nickname", nickname),
         ("performance-profile.txt", "performanceProfile", first_line),
         ("gallery-shared.txt", "galleryShared", shared),
@@ -43,6 +47,9 @@ pub fn arrange(paths: &Paths) {
             log::warn!(target: "launcher", "{file} continua como estava: {error:#}");
         }
     }
+    if let Err(error) = keep_memory(paths) {
+        log::warn!(target: "launcher", "A memória escolhida antes não foi aproveitada: {error:#}");
+    }
     if let Err(error) = shelve_classic(paths) {
         log::warn!(target: "launcher", "A 1.8.9 antiga não entrou na estante: {error:#}");
     }
@@ -50,7 +57,7 @@ pub fn arrange(paths: &Paths) {
 
 /// If the launcher in C++ was used with this folder. It only knew Eternal Realms and the 1.8.9.
 pub fn was_here(paths: &Paths) -> bool {
-    state::read(paths, "lastSeenVersion").is_some()
+    state::read(paths, VERSION).is_some()
 }
 
 fn relocate(from: &Path, to: &Path) -> Result<()> {
@@ -91,6 +98,19 @@ fn shared(text: &str) -> Option<Value> {
     Some(entries.collect())
 }
 
+/// Choosing a profile in 3.x also set the memory. Any other number was typed by the player.
+fn keep_memory(paths: &Paths) -> Result<()> {
+    const DEFAULT: u64 = 4096;
+    if !was_here(paths) || state::read(paths, KEPT_MEMORY).is_some() {
+        return Ok(());
+    }
+    let settings = std::fs::read(paths.data.join("settings.json")).unwrap_or_default();
+    let settings: Value = serde_json::from_slice(&settings).unwrap_or_default();
+    let usual = Profile::load(paths).map_or(DEFAULT, |profile| profile.memory(platform::physical_memory_mb()).1.into());
+    let chosen = settings["maximumMemoryMegabytes"].as_u64().filter(|chosen| *chosen != usual);
+    state::write(paths, KEPT_MEMORY, chosen.into())
+}
+
 /// The 1.8.9 of 3.x enters the shelf from the folder where it always was, so its worlds do not
 /// move and an earlier version would still find them.
 fn shelve_classic(paths: &Paths) -> Result<()> {
@@ -113,7 +133,7 @@ fn shelve_classic(paths: &Paths) -> Result<()> {
 mod tests {
     use super::*;
     use crate::accounts;
-    use crate::performance::Profile;
+    use crate::performance::kept_memory;
     use crate::state::scratch;
 
     fn put(file: &Path, text: &str) {
@@ -129,6 +149,8 @@ mod tests {
         put(&paths.data.join("account.dat"), "sessão");
         put(&paths.data.join("nickname.txt"), "Steve_1\r\n");
         put(&paths.data.join("performance-profile.txt"), "leve\n");
+        put(&paths.data.join("last-version.txt"), "3.1.0\n");
+        assert!(!was_here(&paths));
         put(&paths.data.join("gallery-shared.txt"), "a1\tsegredo\t2026-11-01.png\nquebrada\n");
         put(&paths.data.join("playtime.json"), "{}");
         arrange(&paths);
@@ -139,6 +161,7 @@ mod tests {
         assert_eq!(std::fs::read_to_string(account::session_file(&paths)).unwrap(), "sessão");
         assert_eq!(accounts::load(&paths).1.unwrap().name(), "Steve_1");
         assert_eq!(Profile::load(&paths), Some(Profile::Light));
+        assert!(was_here(&paths));
         assert_eq!(state::read(&paths, "galleryShared").unwrap(), json!([{"id": "a1", "token": "segredo", "source": "2026-11-01.png"}]));
         assert!(!paths.data.join("nickname.txt").exists());
         assert!(paths.data.join("playtime.json").exists(), "o que não é usado fica");
@@ -156,6 +179,29 @@ mod tests {
         assert_eq!(std::fs::read_to_string(paths.realms_game().join("options.txt")).unwrap(), "novo");
         assert!(paths.data.join("minecraft/options.txt").exists());
         assert_eq!(state::read(&paths, "nickname").unwrap(), "Novo_1");
+        std::fs::remove_dir_all(&paths.data).unwrap();
+    }
+
+    #[test]
+    fn the_memory_typed_in_an_old_version_stays_until_a_profile_is_picked() {
+        let paths = scratch("previous-memory");
+        put(&paths.data.join("settings.json"), r#"{"maximumMemoryMegabytes": 7168}"#);
+        arrange(&paths);
+        assert_eq!(kept_memory(&paths), None, "sem o launcher antigo, não há o que aproveitar");
+        state::write(&paths, "lastSeenVersion", "3.2.6".into()).unwrap();
+        state::write(&paths, "performanceProfile", "leve".into()).unwrap();
+        arrange(&paths);
+        assert_eq!(kept_memory(&paths), Some(7168));
+        Profile::Light.save(&paths).unwrap();
+        arrange(&paths);
+        assert_eq!(kept_memory(&paths), None);
+        std::fs::remove_dir_all(&paths.data).unwrap();
+
+        // What came with the profile keeps following the profile.
+        put(&paths.data.join("settings.json"), r#"{"maximumMemoryMegabytes": 3072}"#);
+        put(&paths.data.join("state.json"), r#"{"lastSeenVersion": "3.2.6", "performanceProfile": "leve"}"#);
+        arrange(&paths);
+        assert_eq!(kept_memory(&paths), None);
         std::fs::remove_dir_all(&paths.data).unwrap();
     }
 

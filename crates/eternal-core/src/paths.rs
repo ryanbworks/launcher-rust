@@ -30,11 +30,20 @@ impl Paths {
         let settings: Option<serde_json::Value> = settings.and_then(|bytes| serde_json::from_slice(&bytes).ok());
         let chosen = settings.and_then(|settings| Some(PathBuf::from(settings.get("gameDirectory")?.as_str()?)));
         // Inside the data folder it is one of the usual places, which may have changed name.
-        let realms = chosen.filter(|folder| folder.is_absolute() && folder.is_dir() && !folder.starts_with(&data));
+        let alike = |path: &Path| {
+            PathBuf::from(if cfg!(windows) { path.to_string_lossy().to_lowercase().into() } else { path.as_os_str().to_owned() })
+        };
+        let realms = chosen.filter(|folder| folder.is_absolute() && !alike(folder).starts_with(alike(&data)));
         Self { data, realms }
     }
 
-    /// `ETERNAL_DATA_DIR` when set, else a `dados` folder next to the program (portable use),
+    /// The folder chosen for Eternal Realms, when the disk it is on is not connected. Using
+    /// another one instead would hide the worlds that are there.
+    pub fn realms_out_of_reach(&self) -> Option<&Path> {
+        self.realms.as_deref().filter(|folder| folder.ancestors().last().is_some_and(|root| !root.exists()))
+    }
+
+    /// `ETERNAL_DATA_DIR` when set, else a `dados` folder of ours next to the program (portable use),
     /// else the system's place:
     /// `%APPDATA%\.eternal-launcher` on Windows and `~/.local/share/eternal-launcher` on Linux.
     pub fn system() -> Self {
@@ -128,9 +137,11 @@ impl Paths {
     }
 }
 
+/// Only an empty folder or one this launcher already used: `dados` is a common name.
 fn portable(program: &Path) -> Option<PathBuf> {
     let folder = program.parent()?.join("dados");
-    folder.is_dir().then_some(folder)
+    let empty = std::fs::read_dir(&folder).ok()?.next().is_none();
+    (empty || ["settings.json", "state.json"].iter().any(|file| folder.join(file).is_file())).then_some(folder)
 }
 
 /// Joins a relative path that came from the network, refusing anything that would leave
@@ -162,6 +173,10 @@ mod tests {
         assert_eq!(portable(&program), None);
         std::fs::create_dir_all(folder.join("dados")).unwrap();
         assert_eq!(portable(&program), Some(folder.join("dados")));
+        std::fs::write(folder.join("dados/planilha.xlsx"), "x").unwrap();
+        assert_eq!(portable(&program), None, "a pasta é de outra coisa");
+        std::fs::write(folder.join("dados/state.json"), "{}").unwrap();
+        assert_eq!(portable(&program), Some(folder.join("dados")));
         std::fs::remove_dir_all(folder).unwrap();
     }
 
@@ -176,9 +191,19 @@ mod tests {
             Paths::at(&data).realms_game()
         };
         assert_eq!(realms(&chosen), chosen);
+        // One that was deleted is made again in the same place.
+        assert_eq!(realms(&chosen.join("sumiu")), chosen.join("sumiu"));
+        assert_eq!(Paths::at(&data).realms_out_of_reach(), None);
         let usual = data.join("games/eternal");
-        for other in [data.join("minecraft").as_path(), chosen.join("sumiu").as_path(), Path::new("relativa"), Path::new("")] {
+        for other in [data.join("minecraft").as_path(), Path::new("relativa"), Path::new("")] {
             assert_eq!(realms(other), usual, "{}", other.display());
+        }
+        #[cfg(windows)]
+        {
+            assert_eq!(realms(Path::new(&data.join("MINECRAFT").to_string_lossy().to_uppercase())), usual);
+            let away = (b'D'..=b'Z').map(|letter| PathBuf::from(format!("{}:\\", letter as char))).find(|root| !root.exists()).unwrap();
+            assert_eq!(realms(&away.join("Eternal")), away.join("Eternal"));
+            assert_eq!(Paths::at(&data).realms_out_of_reach(), Some(away.join("Eternal").as_path()));
         }
         std::fs::remove_dir_all(data).unwrap();
         std::fs::remove_dir_all(chosen).unwrap();
