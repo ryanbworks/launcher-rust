@@ -14,6 +14,8 @@ pub fn agent() -> &'static ureq::Agent {
             .http_status_as_error(false)
             .timeout_connect(Some(Duration::from_secs(10)))
             .timeout_recv_response(Some(Duration::from_secs(20)))
+            // A big download takes as long as it needs, as long as something keeps coming.
+            .timeout_per_read(Some(Duration::from_secs(30)))
             .max_idle_connections_per_host(16)
             .build()
             .into()

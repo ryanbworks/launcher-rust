@@ -33,6 +33,8 @@ mod windows {
     const BROKEN: &str = "4.0.8";
     /// Opens and never gets to show its window.
     const STUCK: &str = "4.0.9";
+    /// Only keeps its file in use, like a message nobody closed.
+    const FORGOTTEN: &str = "--esquecido";
 
     fn note(text: &str) {
         let file = std::env::current_exe().unwrap().with_file_name("notas.txt");
@@ -42,6 +44,9 @@ mod windows {
 
     pub fn launcher() {
         let arguments: Vec<_> = std::env::args_os().skip(1).collect();
+        if arguments.first().is_some_and(|first| first == FORGOTTEN) {
+            return std::thread::sleep(Duration::from_secs(120));
+        }
         let mut session = update::begin(&arguments).unwrap_or_else(|code| std::process::exit(code));
         let version = update::current();
         note(&format!("abriu {version}"));
@@ -106,10 +111,14 @@ mod windows {
             self.folder.join("Meu Launcher.exe")
         }
 
-        fn open(&self) {
+        fn command(&self) -> Command {
             let mut launcher = Command::new(self.launcher());
             launcher.env("ETERNAL_UPDATE_SERVER", &self.server).env("ETERNAL_UPDATE_KEY", &self.key);
-            assert!(launcher.status().unwrap().success());
+            launcher
+        }
+
+        fn open(&self) {
+            assert!(self.command().status().unwrap().success());
         }
 
         fn notes(&self) -> Vec<String> {
@@ -164,7 +173,7 @@ mod windows {
     pub fn scenarios() {
         let private = &RsaPrivateKey::new(&mut OsRng, 2048).unwrap();
         type Scenario = fn(&RsaPrivateKey);
-        let all: [(&str, Scenario); 6] = [
+        let all: [(&str, Scenario); 8] = [
             ("o novo entra no lugar", |private| {
                 let place = Place::new("novo", private, release(private, "4.0.1"));
                 place.open();
@@ -231,6 +240,35 @@ mod windows {
                 place.open();
                 assert_eq!(place.notes(), ["abriu 4.0.1", "nada novo", "abriu 4.0.1", "nada novo"]);
                 assert!(!place.leftovers());
+            }),
+            ("quem abre o launcher durante a troca não a desfaz", |private| {
+                let place = Place::new("apressado", private, release(private, "4.0.1"));
+                place.open();
+                let mut clicks = Vec::new();
+                while !place.notes().contains(&"abriu 4.0.1".to_owned()) {
+                    assert!(clicks.len() < 200, "{:?}", place.notes());
+                    // For a moment there is no program in that place.
+                    clicks.extend(place.command().spawn().ok());
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+                assert_eq!(place.wait("fechou"), ["abriu 4.0.0", "fechou para a troca", "abriu 4.0.1", "fechou"]);
+                assert_eq!(place.version(), "4.0.1");
+                for mut click in clicks {
+                    click.wait().unwrap();
+                }
+            }),
+            ("um aviso esquecido na tela não trava as próximas", |private| {
+                let place = Place::new("esquecido", private, release(private, "4.0.1"));
+                let mut forgotten = place.command().arg(FORGOTTEN).spawn().unwrap();
+                place.open();
+                place.wait("fechou");
+                assert!(place.leftovers(), "o arquivo anterior ainda está em uso");
+                place.open();
+                forgotten.kill().unwrap();
+                forgotten.wait().unwrap();
+                place.open();
+                assert_eq!(place.notes()[4..], ["abriu 4.0.1", "nada novo", "abriu 4.0.1", "nada novo"]);
+                assert!(!place.leftovers(), "sobrou a pasta da troca");
             }),
         ];
         // The one that hangs takes half a minute, so they run side by side.

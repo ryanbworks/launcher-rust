@@ -18,7 +18,7 @@ use std::time::SystemTime;
 
 /// What the launcher itself writes about. Anything else comes from a library, and only its
 /// complaints are kept.
-pub const AREAS: [&str; 9] = ["launcher", "config", "conta", "rede", "arquivos", "preparo", "mods", "jogo", "tela"];
+pub const AREAS: [&str; 10] = ["launcher", "atualizacao", "config", "conta", "rede", "arquivos", "preparo", "mods", "jogo", "tela"];
 
 /// Past this size only problems are written, so a loop never fills the disk.
 const LIMIT: u64 = 32 * 1024 * 1024;
