@@ -167,7 +167,7 @@ const SCREENS: &[(&str, Setup)] = &[
 impl Preview {
     pub fn new(ctx: &Context, folder: PathBuf, film: bool) -> Self {
         let scratch = std::env::temp_dir().join(format!("eternal-preview-{}", std::process::id()));
-        let mut app = App::offline(ctx, Paths { data: scratch.clone() });
+        let mut app = App::offline(ctx, Paths::at(scratch.clone()));
         sample(&mut app);
         sample_files(&mut app);
         SCREENS[0].1(&mut app);

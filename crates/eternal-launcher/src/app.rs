@@ -29,7 +29,7 @@ use eternal_core::state::{self, Settings, StartOn};
 use eternal_core::storage::Usage;
 use eternal_core::task::Task;
 use eternal_core::versions::{Kind, LoaderKind, Version};
-use eternal_core::{Result, accounts, download, journal, platform, realms, versions};
+use eternal_core::{Result, accounts, download, journal, platform, previous, realms, versions};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -274,7 +274,8 @@ impl App {
         app.refresh_server();
         app.refresh_skin();
         let realms = match app.settings.start_on {
-            StartOn::Last => state::read(&app.paths, LAST_SIDE).is_some_and(|side| side == "realms"),
+            // Who comes from the launcher in C++ finds what they had there.
+            StartOn::Last => state::read(&app.paths, LAST_SIDE).map_or_else(|| previous::was_here(&app.paths), |side| side == "realms"),
             StartOn::Minecraft => false,
             StartOn::Realms => true,
         };
@@ -657,7 +658,7 @@ impl App {
     /// The first time, the shelf already has the newest version, ready to play.
     fn first_instance(&mut self, newest: &str) {
         const KEY: &str = "firstInstance";
-        if !self.instances.is_empty() || state::read(&self.paths, KEY).is_some() {
+        if self.instances.iter().any(|instance| !instance.classic) || state::read(&self.paths, KEY).is_some() {
             return;
         }
         let created = Instance::create(&self.paths, "Última versão", newest, None, None, "campina")

@@ -17,7 +17,7 @@ mod widgets;
 use eframe::egui::{IconData, ViewportBuilder};
 use eternal_core::paths::Paths;
 use eternal_core::state::Settings;
-use eternal_core::{download, journal, log};
+use eternal_core::{download, journal, log, previous};
 use std::path::PathBuf;
 
 fn main() -> eframe::Result {
@@ -39,6 +39,7 @@ fn main() -> eframe::Result {
             let changed: Vec<_> = settings.values().into_iter().map(|(key, value)| format!("{key}: {value}")).collect();
             log::debug!(target: "config", "Configurações\n{}", changed.join("\n"));
         }
+        previous::arrange(&paths);
     }
 
     let icon = image::load_from_memory(include_bytes!("../assets/logo.png")).map(|image| image.to_rgba8()).ok();

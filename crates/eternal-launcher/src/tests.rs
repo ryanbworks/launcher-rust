@@ -29,7 +29,7 @@ fn open(name: &str, size: (f32, f32)) -> Window<'static> {
         // Fonts are ready from the second frame on, so the first one only creates the app.
         move |ui, state: &mut Option<App>| match state {
             Some(app) => app.show(ui),
-            None => *state = Some(App::offline(ui.ctx(), Paths { data: data.clone() })),
+            None => *state = Some(App::offline(ui.ctx(), Paths::at(data.clone()))),
         },
         None,
     );
@@ -127,7 +127,7 @@ fn several_accounts_take_turns() {
     assert!(window.query_by_role_and_label(Role::Button, "Adicionar conta").is_none(), "o menu fecha ao escolher");
 
     // Changing to an account keeps the session that another part renewed.
-    let paths = Paths { data: app(&mut window).paths.data.clone() };
+    let paths = Paths::at(app(&mut window).paths.data.clone());
     accounts::renew(&paths, &eternal("Steve", "segredo-novo-1")).unwrap();
     press(&mut window, Role::Button, "Trocar de conta. Alex, Nickname");
     press(&mut window, Role::RadioButton, "Steve, Conta Eternal");
@@ -432,7 +432,7 @@ fn the_menu_next_to_play_opens() {
 #[test]
 fn every_screen_fits_a_small_window() {
     let mut window = open("pequena", (1040.0, 640.0));
-    let paths = Paths { data: app(&mut window).paths.data.clone() };
+    let paths = Paths::at(app(&mut window).paths.data.clone());
     let instance = Instance::create(&paths, "Teste", "1.8.9", None, None, "praia").unwrap();
     app(&mut window).reload_instances();
     let screens = [
@@ -486,7 +486,7 @@ fn settings_are_kept_on_disk() {
 #[test]
 fn the_log_of_the_game_opens_and_can_be_searched() {
     let mut window = open("registro", (1040.0, 640.0));
-    let paths = Paths { data: app(&mut window).paths.data.clone() };
+    let paths = Paths::at(app(&mut window).paths.data.clone());
     let instance = Instance::create(&paths, "Teste", "1.8.9", None, None, "praia").unwrap();
     let file = history::newest(&paths, &instance);
     std::fs::create_dir_all(file.parent().unwrap()).unwrap();
@@ -510,7 +510,7 @@ fn the_log_of_the_game_opens_and_can_be_searched() {
 #[test]
 fn each_time_a_game_opened_has_its_own_log() {
     let mut window = open("registros", (1040.0, 640.0));
-    let paths = Paths { data: app(&mut window).paths.data.clone() };
+    let paths = Paths::at(app(&mut window).paths.data.clone());
     let old = Instance::create(&paths, "Casa", "1.8.9", None, None, "praia").unwrap();
     let new = Instance::create(&paths, "Skyblock", "1.21.11", None, None, "ilhas").unwrap();
     for (instance, ok, text) in [(&old, true, "da casa"), (&new, false, "do skyblock")] {
@@ -584,7 +584,7 @@ fn the_players_mods_in_eternal_realms_turn_off_and_on() {
 fn a_nickname_wears_a_skin_from_the_gallery() {
     let mut window = open("skins", (1040.0, 640.0));
     app(&mut window).account = Some(Account::Nickname("Steve".into()));
-    let paths = Paths { data: app(&mut window).paths.data.clone() };
+    let paths = Paths::at(app(&mut window).paths.data.clone());
     for (name, color) in [("Azul", 0x3050C0), ("Verde", 0x30A050)] {
         let png = crate::preview::sample_skin(0x202020, 0xC68E6A, color, color, false);
         skins::keep(&paths, &Skin::read(name, png).unwrap()).unwrap();
@@ -634,7 +634,7 @@ fn captures_open_one_after_the_other() {
 #[test]
 fn an_installation_changes_its_name_and_picture() {
     let mut window = open("ajustes", (1280.0, 800.0));
-    let paths = Paths { data: app(&mut window).paths.data.clone() };
+    let paths = Paths::at(app(&mut window).paths.data.clone());
     Instance::create(&paths, "Teste", "1.8.9", None, None, "praia").unwrap();
     app(&mut window).reload_instances();
     window.run();
