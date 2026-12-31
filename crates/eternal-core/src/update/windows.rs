@@ -8,7 +8,7 @@
 
 use super::{Release, current, trust, verify};
 use crate::download::{Download, download_all};
-use crate::hash::{hex, sha256_file};
+use crate::hash::{Checksum, hex, sha256_file};
 use crate::platform::{quiet_command, write_atomic};
 use crate::task::Task;
 use anyhow::{Context, Result, bail};
@@ -195,8 +195,8 @@ impl Exchange {
         self.release().is_some_and(|release| release.version == current() && genuine(&self.program, &release))
     }
 
-    /// Deletes only what an exchange creates. The record goes last: without it, a copy of the
-    /// previous launcher that is still there would have no explanation.
+    /// Deletes only what an exchange creates. The record goes last, once nothing else is left:
+    /// a program that is still open, even if only to show a message, cannot be deleted.
     fn clean(&self) {
         if !plain(&self.folder, true) {
             return;
@@ -213,7 +213,7 @@ impl Exchange {
         ] {
             let _ = std::fs::remove_file(self.file(name));
         }
-        if !self.file("helper.exe").exists() {
+        if !["helper.exe", "previous.exe"].iter().any(|name| self.file(name).exists()) {
             let _ = std::fs::remove_file(self.file("transaction.json"));
         }
         let _ = std::fs::remove_dir(&self.folder);
@@ -268,6 +268,10 @@ fn replace(file: &Path, new: &Path, backup: &Path) -> std::io::Result<()> {
 
 /// For when there is no window of ours to say it in.
 fn tell(text: &str) {
+    if cfg!(feature = "update-test") {
+        // Nobody is there to close it.
+        return std::thread::sleep(Duration::from_secs(4));
+    }
     let (text, title) = (wide(text), wide("Eternal Launcher"));
     // SAFETY: both texts end in zero and outlive the call.
     unsafe { MessageBoxW(std::ptr::null_mut(), text.as_ptr(), title.as_ptr(), MB_OK | MB_ICONINFORMATION) };
@@ -280,6 +284,8 @@ pub struct Session {
     exchange: Exchange,
     /// This launcher was just put in place, and the helper waits to know that it works.
     arriving: Option<Journal>,
+    /// An exchange stopped halfway. The copy it kept stays until this launcher proves to work.
+    halfway: bool,
     _open: Mutex,
 }
 
@@ -292,12 +298,15 @@ pub fn begin(arguments: &[OsString]) -> Result<Session, i32> {
         let [_, parent, _, nonce] = &given[..] else { return Err(2) };
         return Err(apply(&program, parent.parse().map_err(|_| 2)?, PathBuf::from(&arguments[2]), nonce));
     }
-    let Some(open) = Mutex::take(&mutex_name(&program, false), 0) else {
+    // A launcher that was just put in place has a helper waiting for it. Someone who clicked on
+    // the icon meanwhile may be in the way for a moment.
+    let patience = if given.first().is_some_and(|first| first == COMPLETE || first == ROLLBACK) { PATIENCE * 2 / 3 } else { 0 };
+    let Some(open) = Mutex::take(&mutex_name(&program, false), patience) else {
         tell("O launcher já está aberto, ou terminando uma atualização.");
         return Err(0);
     };
     let exchange = Exchange::of(program);
-    let mut session = Session { warning: None, exchange, arriving: None, _open: open };
+    let mut session = Session { warning: None, exchange, arriving: None, halfway: false, _open: open };
     let journal = session.exchange.journal();
     if let ([argument, nonce], Some(journal)) = (&given[..], &journal)
         && *nonce == journal.nonce
@@ -316,19 +325,20 @@ pub fn begin(arguments: &[OsString]) -> Result<Session, i32> {
         }
     }
     let Some(_updating) = Mutex::take(&mutex_name(&session.exchange.program, true), 0) else {
+        // The new launcher needs this place while the message is on the screen.
+        drop(session);
         tell("Uma atualização do launcher está em andamento.");
         return Err(1);
     };
     match journal {
-        None if session.exchange.file("previous.exe").exists() => {
-            session.warning = Some("Uma atualização ficou pela metade. Baixe o launcher de novo.".to_owned());
-        }
+        None if session.exchange.file("previous.exe").exists() => session.halfway = true,
         None => session.exchange.clean(),
         Some(Journal { phase: Phase::Applying | Phase::Applied, .. }) if session.exchange.arrived() => session.arriving = journal,
         Some(Journal { phase: Phase::Applying | Phase::Applied, original_hash, .. })
             if hash(&session.exchange.program) != original_hash =>
         {
-            session.warning = Some("Uma atualização ficou pela metade. Baixe o launcher de novo.".to_owned());
+            session.warning = Some("Uma atualização ficou pela metade. Você pode continuar nesta versão.".to_owned());
+            session.halfway = true;
         }
         Some(Journal { phase, .. }) => {
             if !matches!(phase, Phase::Confirmed | Phase::RolledBack) {
@@ -341,8 +351,16 @@ pub fn begin(arguments: &[OsString]) -> Result<Session, i32> {
 }
 
 impl Session {
+    /// If a helper waits for the window of this launcher, ready to bring the previous one back.
+    pub fn arriving(&self) -> bool {
+        self.arriving.is_some()
+    }
+
     /// The window is on the screen, so this version works on this computer.
     pub fn window_ready(&mut self) {
+        if std::mem::take(&mut self.halfway) {
+            self.exchange.clean();
+        }
         let Some(mut journal) = self.arriving.take() else { return };
         let exchange = self.exchange.clone();
         let waiting = Handle::signal(&journal.event("Ready"));
@@ -371,6 +389,9 @@ impl Session {
 pub fn install(release: &Release, task: &Task) -> Result<()> {
     let exchange = Exchange::of(std::env::current_exe()?);
     // Only one launcher runs from each place, so nobody else prepares an exchange here.
+    if exchange.journal().is_none_or(|journal| matches!(journal.phase, Phase::Confirmed | Phase::RolledBack)) {
+        exchange.clean();
+    }
     if exchange.folder.exists() {
         bail!("Uma atualização anterior não terminou. Feche o launcher e abra de novo.");
     }
@@ -382,7 +403,8 @@ pub fn install(release: &Release, task: &Task) -> Result<()> {
 }
 
 fn prepare(exchange: &Exchange, release: &Release, task: &Task) -> Result<()> {
-    const NO_ROOM: &str = "O launcher não pode gravar na pasta onde ele está. Baixe a versão nova pelo site.";
+    const NO_ROOM: &str =
+        "O launcher não pode gravar na pasta onde ele está. Baixe a versão nova em github.com/ryanbworks/launcher-rust/releases.";
     task.stage(format!("Baixando o Eternal Launcher {}", release.version));
     std::fs::create_dir(&exchange.folder).context(NO_ROOM)?;
     write_atomic(&exchange.file("manifest.json"), &release.envelope).context(NO_ROOM)?;
@@ -391,8 +413,8 @@ fn prepare(exchange: &Exchange, release: &Release, task: &Task) -> Result<()> {
     let mut journal = Journal { phase: Phase::Prepared, nonce: hex(&nonce), original_hash: hash(&exchange.program) };
     exchange.record(&mut journal, Phase::Prepared).context(NO_ROOM)?;
     let next = exchange.file("next.exe");
-    let mut download = Download::new(release.url(), next.clone());
-    (download.checksum, download.size) = (Some(release.checksum()), Some(release.size));
+    let mut download = Download::new(format!("{}{}", trust::server(), release.path), next.clone());
+    (download.checksum, download.size) = (Some(Checksum::Sha256(release.sha256.clone())), Some(release.size));
     download_all(vec![download], &[], true, task)?;
     if !genuine(&next, release) {
         bail!("O arquivo da atualização não passou na verificação.");

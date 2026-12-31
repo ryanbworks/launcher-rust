@@ -5,7 +5,6 @@
 //! The announcement and the exchange of the executable are the same since version 1.0, written
 //! in C++, so that version updates to this one and this one to the next.
 
-use crate::hash::Checksum;
 use crate::http;
 use anyhow::{Context, Result, bail};
 use base64::Engine;
@@ -20,8 +19,6 @@ mod windows;
 #[cfg(windows)]
 pub use windows::{Session, begin, install};
 
-/// Where to get the launcher by hand, when it cannot exchange itself.
-pub const DOWNLOAD_PAGE: &str = "https://eternal.ryanbarreto.dev/launcher/";
 const LARGEST_ANNOUNCEMENT: usize = 64 * 1024;
 const LARGEST_PROGRAM: u64 = 256 * 1024 * 1024;
 
@@ -78,14 +75,6 @@ impl Release {
     pub fn example(version: &str) -> Self {
         let nothing = String::new;
         Self { version: version.to_owned(), codename: nothing(), path: nothing(), size: 0, sha256: nothing(), envelope: Vec::new() }
-    }
-
-    fn url(&self) -> String {
-        format!("{}{}", trust::server(), self.path)
-    }
-
-    fn checksum(&self) -> Checksum {
-        Checksum::Sha256(self.sha256.clone())
     }
 
     /// Whether it is a later version than the one running. A version under development, such
@@ -180,6 +169,9 @@ mod elsewhere {
 
     impl Session {
         pub fn window_ready(&mut self) {}
+        pub fn arriving(&self) -> bool {
+            false
+        }
     }
 
     pub fn begin(_arguments: &[OsString]) -> Result<Session, i32> {
@@ -237,7 +229,7 @@ mod tests {
         let key = &keys().1;
         let release = verify(&signed(&payload("4.0.1")), key).unwrap();
         assert_eq!((release.version.as_str(), release.codename.as_str(), release.size), ("4.0.1", "Chama", 10));
-        assert!(release.url().ends_with("/launcher/releases/4.0.1/EternalLauncher.exe"));
+        assert_eq!(release.path, "/launcher/releases/4.0.1/EternalLauncher.exe");
 
         // The announcement in use when this was written, signed by the key of the launcher.
         let published = include_bytes!("../tests/latest-3.2.6.json");
