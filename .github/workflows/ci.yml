@@ -31,6 +31,9 @@ jobs:
       - run: cargo +stable fmt --check
       - run: cargo +stable clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo +stable test --workspace --locked
+      - name: Exchange the launcher for a newer one
+        if: runner.os == 'Windows'
+        run: cargo +stable test -p eternal-core --features update-test --test update --locked
       - name: Draw every screen
         if: runner.os == 'Linux'
         run: |
@@ -38,4 +41,4 @@ jobs:
           sudo apt-get install -y xvfb libgl1-mesa-dri libegl1 libxkbcommon-x11-0
           cargo +stable build -p eternal-launcher --locked
           xvfb-run -s '-screen 0 1280x800x24' target/debug/eternal-launcher --render-preview screens
-          test "$(ls screens | wc -l)" -eq 35
+          test "$(ls screens | wc -l)" -eq 36

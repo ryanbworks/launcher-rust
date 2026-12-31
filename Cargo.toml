@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/eternal-core", "crates/eternal-launcher"]
 
 [workspace.package]
-version = "4.0.0-dev"
+version = "4.0.0"
 edition = "2024"
 rust-version = "1.89"
 repository = "https://github.com/ryanbworks/launcher-rust"

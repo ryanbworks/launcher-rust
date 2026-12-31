@@ -10,6 +10,7 @@ use crate::screens::{
     account, captures, home, instance, logs, realms as realms_screen, settings, skins, switcher, versions as versions_screen,
 };
 use crate::theme::{self, Accent};
+use crate::updates::{self, Update};
 use crate::widgets::{self, Button, Icon, Look, area, block, icon_button, line};
 use eframe::egui::{
     self, Align2, Color32, Context, CursorIcon, Id, Rect, ResizeDirection, Role, Sense, Ui, UiBuilder, Vec2, ViewportCommand, WidgetInfo,
@@ -28,6 +29,7 @@ use eternal_core::realms::{Manifest, News, Player, Seen};
 use eternal_core::state::{self, Settings, StartOn};
 use eternal_core::storage::Usage;
 use eternal_core::task::Task;
+use eternal_core::update::Session;
 use eternal_core::versions::{Kind, LoaderKind, Version};
 use eternal_core::{Result, accounts, download, journal, platform, previous, realms, versions};
 use std::cell::RefCell;
@@ -179,8 +181,15 @@ pub struct Notice {
     pub text: String,
     pub bad: bool,
     since: Instant,
-    /// The game whose log explains it.
-    log: Option<String>,
+    offer: Option<Offer>,
+}
+
+/// What the button of a notice does.
+#[derive(Clone)]
+pub enum Offer {
+    /// Shows the log of this game, which explains it.
+    Log(String),
+    Update,
 }
 
 /// The mods of an installation and when the folder was read.
@@ -238,6 +247,9 @@ pub struct App {
     pub ranking: Load<Vec<Player>>,
     pub manifest: Load<Manifest>,
     pub play: Option<Play>,
+    pub update: Update,
+    /// Tells whoever put this launcher here that it works, once there is a window.
+    session: Option<Session>,
     pub notice: Option<Notice>,
     /// The last notice, still on the screen while it goes away.
     going: Option<Notice>,
@@ -267,8 +279,13 @@ const RAIL: f32 = 92.0;
 const DOCK: f32 = 96.0;
 
 impl App {
-    pub fn new(ctx: &Context, paths: Paths) -> Self {
+    pub fn new(ctx: &Context, paths: Paths, session: Option<Session>) -> Self {
         let mut app = Self::offline(ctx, paths);
+        if let Some(warning) = session.as_ref().and_then(|session| session.warning.clone()) {
+            app.say(warning, true);
+        }
+        app.session = session;
+        updates::look(&mut app, false);
         app.reload_instances();
         app.refresh_versions();
         app.refresh_server();
@@ -338,6 +355,8 @@ impl App {
             ranking: Load::Waiting,
             manifest: Load::Waiting,
             play: None,
+            update: Update::default(),
+            session: None,
             notice: None,
             going: None,
             shown: Screen::Home,
@@ -513,12 +532,17 @@ impl App {
     }
 
     pub fn say(&mut self, text: impl Into<String>, bad: bool) {
-        self.notice = Some(Notice { text: text.into(), bad, since: Instant::now(), log: None });
+        self.notice = Some(Notice { text: text.into(), bad, since: Instant::now(), offer: None });
+    }
+
+    /// Something the player can accept now or later: it stays until they answer.
+    pub fn offer(&mut self, text: impl Into<String>, offer: Offer) {
+        self.notice = Some(Notice { text: text.into(), bad: false, since: Instant::now(), offer: Some(offer) });
     }
 
     /// Bad news about a game, with the way to its log.
     pub fn say_with_log(&mut self, text: impl Into<String>, instance: String) {
-        self.notice = Some(Notice { text: text.into(), bad: true, since: Instant::now(), log: Some(instance) });
+        self.notice = Some(Notice { text: text.into(), bad: true, since: Instant::now(), offer: Some(Offer::Log(instance)) });
     }
 
     pub fn open_log(&mut self, instance: Option<&str>) {
@@ -1050,10 +1074,16 @@ impl App {
 
     fn show_notice(&mut self, ui: &mut Ui, dock: Rect) {
         const GOOD_NEWS: Duration = Duration::from_secs(8);
-        self.notice.take_if(|notice| !notice.bad && notice.since.elapsed() >= GOOD_NEWS);
+        self.notice.take_if(|notice| !notice.bad && notice.offer.is_none() && notice.since.elapsed() >= GOOD_NEWS);
+        if let Some(task) = self.update.installing() {
+            let progress = task.progress();
+            let percent = progress.fraction.map(|fraction| format!(", {:.0}%", fraction * 100.0)).unwrap_or_default();
+            self.say(progress.label + &percent, false);
+            ui.ctx().request_repaint_after(Duration::from_millis(100));
+        }
         if let Some(notice) = &self.notice {
             self.going = Some(notice.clone());
-            if !notice.bad {
+            if !notice.bad && notice.offer.is_none() {
                 ui.ctx().request_repaint_after(Duration::from_secs(1));
             }
         }
@@ -1061,18 +1091,21 @@ impl App {
         if shown == 0.0 {
             self.going = None;
         }
-        let Some(Notice { text, bad, log, .. }) = &self.going else { return };
+        let Some(Notice { text, bad, offer, .. }) = &self.going else { return };
         // The buttons of a screen are at the end of its right side, the widest of them on the
         // versions screen. A notice stays away from there.
         const SIDE: f32 = 384.0;
         let left = dock.left() + 28.0;
         let width = (dock.width() - 28.0 - SIDE - 20.0).min(720.0);
-        let explain = log.as_ref().map(|_| Button::new("Ver registro", Look::Plain).id("notice-log"));
-        let room = explain.as_ref().map_or(0.0, |button| button.width(ui.painter()) + 12.0);
+        let accept = offer.as_ref().map(|offer| match offer {
+            Offer::Log(_) => Button::new("Ver registro", Look::Plain).id("notice-log"),
+            Offer::Update => Button::new("Atualizar", Look::Primary).id("notice-update"),
+        });
+        let room = accept.as_ref().map_or(0.0, |button| button.width(ui.painter()) + 12.0);
         let galley = ui.painter().layout(text.clone(), theme::semibold(14.5), theme::TEXT, width - 96.0 - room);
-        let height = (galley.size().y + 28.0).max(if explain.is_some() { 64.0 } else { 52.0 });
+        let height = (galley.size().y + 28.0).max(if accept.is_some() { 64.0 } else { 52.0 });
         let rect = area(left, dock.top() - height - 16.0 + 14.0 * (1.0 - shown), width, height);
-        let (mut close, mut open) = (false, false);
+        let (mut close, mut accepted) = (false, false);
         ui.scope(|ui| {
             ui.set_opacity(shown);
             block(ui.painter(), rect, 1, if *bad { Color32::from_rgb(0x4A, 0x20, 0x1C) } else { theme::key() });
@@ -1081,17 +1114,19 @@ impl App {
             ui.painter().galley(pos2(rect.left() + 46.0, rect.center().y - galley.size().y / 2.0), galley, theme::TEXT);
             let button = area(rect.right() - 48.0, rect.center().y - 22.0, 44.0, 44.0);
             close = self.notice.is_some() && icon_button(ui, button, Icon::Close, 14.0, "Fechar aviso", &theme::accent());
-            if let Some(explain) = explain.filter(|_| self.notice.is_some()) {
+            if let Some(accept) = accept.filter(|_| self.notice.is_some()) {
                 let at = area(button.left() - room + 6.0, rect.center().y - 20.0, room - 12.0, 40.0);
-                open = explain.show(ui, at, &theme::accent());
+                accepted = accept.show(ui, at, &theme::accent());
             }
         });
-        let log = log.clone().filter(|_| open);
-        if close || open {
+        let offer = offer.clone().filter(|_| accepted);
+        if close || accepted {
             self.notice = None;
         }
-        if let Some(instance) = log {
-            self.open_log(Some(&instance));
+        match offer {
+            Some(Offer::Log(instance)) => self.open_log(Some(&instance)),
+            Some(Offer::Update) => updates::install(self),
+            None => {}
         }
     }
 
@@ -1168,6 +1203,10 @@ impl eframe::App for App {
     }
 
     fn ui(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {
+        // The second time, what was drawn in the first is already on the screen.
+        if let Some(session) = &mut self.session {
+            if ui.ctx().cumulative_pass_nr() > 0 { session.window_ready() } else { ui.ctx().request_repaint() }
+        }
         self.picker = rfd::FileDialog::new().set_parent(frame);
         self.show(ui);
     }

@@ -45,6 +45,9 @@ impl App {
         if self.play.is_some() {
             return;
         }
+        if self.update.installing().is_some() {
+            return self.say("O launcher está se atualizando e já volta.", false);
+        }
         if instance.horizon {
             return self.start_horizon(instance, destination);
         }

@@ -49,6 +49,10 @@ pub fn sha1_file(file: &Path) -> Result<String> {
     Ok(digest::<sha1::Sha1>(std::fs::File::open(file)?)?)
 }
 
+pub fn sha256_file(file: &Path) -> Result<String> {
+    Ok(digest::<sha2::Sha256>(std::fs::File::open(file)?)?)
+}
+
 pub fn sha256(bytes: &[u8]) -> String {
     hex(&sha2::Sha256::digest(bytes))
 }

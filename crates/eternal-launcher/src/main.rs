@@ -12,23 +12,31 @@ mod screens;
 #[cfg(test)]
 mod tests;
 mod theme;
+mod updates;
 mod widgets;
 
 use eframe::egui::{IconData, ViewportBuilder};
 use eternal_core::paths::Paths;
 use eternal_core::state::Settings;
-use eternal_core::{download, journal, log, previous};
+use eternal_core::{download, journal, log, previous, update};
+use std::ffi::OsString;
 use std::path::PathBuf;
 
 fn main() -> eframe::Result {
     // `--render-preview <folder> [small] [film]` draws every screen with sample data, for design
     // reviews; `film` keeps the frames of every change.
-    let mut arguments = std::env::args_os().skip(1);
+    let given: Vec<OsString> = std::env::args_os().skip(1).collect();
+    let mut arguments = given.iter().cloned();
     let preview = arguments.next().filter(|first| first == "--render-preview").and_then(|_| arguments.next()).map(PathBuf::from);
     let options: Vec<_> = arguments.collect();
     let asked = |option: &str| preview.is_some() && options.iter().any(|given| given == option);
     let (small, film) = (asked("small"), asked("film"));
 
+    // This process may only be here to exchange the launcher, or it is already open.
+    let session = match &preview {
+        Some(_) => None,
+        None => Some(update::begin(&given).unwrap_or_else(|code| std::process::exit(code))),
+    };
     if preview.is_none() {
         let paths = Paths::system();
         let settings = Settings::load(&paths);
@@ -67,7 +75,7 @@ fn main() -> eframe::Result {
             }
             Ok(match preview {
                 Some(folder) => Box::new(preview::Preview::new(&context.egui_ctx, folder, film)),
-                None => Box::new(app::App::new(&context.egui_ctx, Paths::system())),
+                None => Box::new(app::App::new(&context.egui_ctx, Paths::system(), session)),
             })
         }),
     );
