@@ -24,7 +24,7 @@ use eternal_core::launch::Ending;
 use eternal_core::microsoft::DeviceCode;
 use eternal_core::modrinth::Project;
 use eternal_core::paths::Paths;
-use eternal_core::performance::Profile;
+use eternal_core::performance::{self, Profile};
 use eternal_core::realms::{Manifest, News, Player, Seen};
 use eternal_core::state::{self, Settings, StartOn};
 use eternal_core::storage::Usage;
@@ -236,6 +236,8 @@ pub struct App {
     /// Opens over this window, once it exists.
     pub picker: rfd::FileDialog,
     pub profile: Option<Profile>,
+    /// The memory of Eternal Realms that the player had typed in the launcher in C++.
+    pub realms_memory: Option<u32>,
     pub physical_memory: u64,
     pub instances: Vec<Instance>,
     pub selected: usize,
@@ -281,11 +283,12 @@ const DOCK: f32 = 96.0;
 impl App {
     pub fn new(ctx: &Context, paths: Paths, session: Option<Session>) -> Self {
         let mut app = Self::offline(ctx, paths);
-        if let Some(warning) = session.as_ref().and_then(|session| session.warning.clone()) {
-            app.say(warning, true);
+        // Right after an update that failed, offering it again would hide the bad news.
+        match session.as_ref().and_then(|session| session.warning.clone()) {
+            Some(warning) => app.say(warning, true),
+            None => updates::look(&mut app, false),
         }
         app.session = session;
-        updates::look(&mut app, false);
         app.reload_instances();
         app.refresh_versions();
         app.refresh_server();
@@ -335,6 +338,7 @@ impl App {
             seen: HashMap::new(),
             picker: rfd::FileDialog::new(),
             profile: Profile::load(&paths),
+            realms_memory: performance::kept_memory(&paths),
             physical_memory: platform::physical_memory_mb(),
             instances: Vec::new(),
             selected: 0,
@@ -1024,13 +1028,16 @@ impl App {
             if let Some(index) = widgets::segments(ui, pos2(left, middle - 22.0), 0.0, &labels, selected, &accent) {
                 let profile = Profile::ALL[index];
                 self.profile = Some(profile);
+                self.realms_memory = None;
                 self.report(profile.save(&self.paths));
                 self.report(profile.apply(&self.paths.realms_game(), true));
             }
             free = left - 24.0;
             if dock.width() > 1100.0 {
                 let caption = pos2(left - 14.0, middle);
-                let caption = ui.painter().text(caption, Align2::RIGHT_CENTER, "Desempenho", theme::body(13.5), theme::soft());
+                let memory = self.realms_memory.map(|memory| format!(" com {} GB", f64::from(memory) / 1024.0).replace('.', ","));
+                let text = format!("Desempenho{}", memory.unwrap_or_default());
+                let caption = ui.painter().text(caption, Align2::RIGHT_CENTER, text, theme::body(13.5), theme::soft());
                 free = caption.left() - 24.0;
             }
         }
@@ -1147,6 +1154,7 @@ impl App {
                 true
             }
             Err(error) => {
+                self.reload_instances();
                 self.say(format!("{error:#}"), true);
                 false
             }

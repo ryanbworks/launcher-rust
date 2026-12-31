@@ -6,7 +6,7 @@ O launcher tem dois crates. O `eternal-core` faz tudo que não depende de janela
 
 No Windows, use o toolchain MSVC. Se o seu padrão for o GNU, coloque `+stable-x86_64-pc-windows-msvc` depois de `cargo`. No Linux basta um compilador de C: X11 ou Wayland e OpenGL são carregados quando o programa abre.
 
-`ETERNAL_DATA_DIR` troca a pasta de dados inteira. Defina enquanto desenvolve, para os testes não tocarem nos seus mundos e contas. Uma pasta `dados` ao lado do programa faz o mesmo, para uso portátil. Sem nenhum dos dois:
+`ETERNAL_DATA_DIR` troca a pasta de dados inteira. Defina enquanto desenvolve, para os testes não tocarem nos seus mundos e contas. Uma pasta `dados` vazia ao lado do programa faz o mesmo, para uso portátil. Sem nenhum dos dois:
 
 | Sistema | Pasta |
 | --- | --- |
@@ -98,13 +98,14 @@ O Windows não deixa um programa trocar o próprio arquivo enquanto roda, então
 A pasta de dados é a mesma, então conta, mods, mundos e capturas continuam no lugar. O `previous.rs` arruma o que falta quando o launcher abre:
 
 - Pastas que ficavam soltas até a 3.2.1 mudam para o lugar atual. Se um jogo estiver aberto, o lugar antigo continua valendo.
-- A pasta que o jogador escolheu para o Eternal Realms continua sendo usada.
+- A pasta que o jogador escolheu para o Eternal Realms continua sendo usada. Se ela estiver em um disco desconectado, o launcher avisa em vez de criar outra.
+- A memória que o jogador digitou no Eternal Realms vale até ele escolher um perfil de desempenho.
 - A 1.8.9 vira uma instalação da estante, na mesma pasta de antes.
 - Na primeira vez, a janela abre no lado do Eternal Realms.
 
 ## Registros
 
-`logs/launcher-<data>.log` tem um arquivo para cada vez que o launcher abriu. Cada linha traz a hora, o nível e a área: launcher, config, conta, rede, arquivos, preparo, mods, jogo ou tela.
+`logs/launcher-<data>.log` tem um arquivo para cada vez que o launcher abriu. Cada linha traz a hora, o nível e a área: launcher, atualizacao, config, conta, rede, arquivos, preparo, mods, jogo ou tela.
 
 - **Normal** anota cada etapa e todos os problemas. **Detalhado** inclui cada pedido e quanto demorou. **Tudo** inclui cada arquivo.
 - Cada jogo aberto ganha o seu `launcher-console-<data>.log`, que começa com a instalação, a versão e quem jogou, e termina com quanto tempo durou.

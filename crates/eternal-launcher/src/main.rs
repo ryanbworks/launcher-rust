@@ -50,6 +50,8 @@ fn main() -> eframe::Result {
         previous::arrange(&paths);
     }
 
+    // Then the previous launcher comes back by itself, and a message would only delay it.
+    let quiet = session.as_ref().is_none_or(|session| session.arriving());
     let icon = image::load_from_memory(include_bytes!("../assets/logo.png")).map(|image| image.to_rgba8()).ok();
     let mut viewport = ViewportBuilder::default()
         .with_title("Eternal Launcher")
@@ -81,6 +83,13 @@ fn main() -> eframe::Result {
     );
     if let Err(error) = &ended {
         log::error!(target: "tela", "A janela não abriu: {error}");
+        if !quiet {
+            rfd::MessageDialog::new()
+                .set_level(rfd::MessageLevel::Error)
+                .set_title("Eternal Launcher")
+                .set_description("A janela não abriu. Atualize o driver da placa de vídeo e tente de novo.")
+                .show();
+        }
     }
     ended
 }

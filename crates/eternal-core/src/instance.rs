@@ -202,14 +202,20 @@ impl Instance {
         const OPEN: &str = "Feche o jogo antes de remover a instalação.";
         let trash = paths.trash();
         std::fs::create_dir_all(&trash)?;
+        let target = trash.join(format!("{}-{}", self.id, now()));
+        std::fs::rename(self.folder(paths), &target).context(OPEN)?;
         let game = self.game_dir(paths);
         if self.classic && game.is_dir() {
             // From here on it is an installation like the others, with everything in its folder.
-            std::fs::rename(game, self.folder(paths).join("minecraft")).context(OPEN)?;
-            Self { classic: false, ..self.clone() }.save(paths)?;
+            if let Err(error) = std::fs::rename(game, target.join("minecraft")) {
+                std::fs::rename(&target, self.folder(paths))?;
+                return Err(error).context(OPEN);
+            }
+            let plain = serde_json::to_vec_pretty(&Self { classic: false, ..self.clone() })?;
+            if let Err(error) = platform::write_atomic(&target.join("instance.json"), &plain) {
+                log::warn!(target: "launcher", "{}: {error:#}", target.display());
+            }
         }
-        let target = trash.join(format!("{}-{}", self.id, now()));
-        std::fs::rename(self.folder(paths), &target).context(OPEN)?;
         log::info!(target: "launcher", "Instalação {} foi para {}", self.name, target.display());
         Ok(target)
     }
