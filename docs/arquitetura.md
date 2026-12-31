@@ -79,6 +79,29 @@ No caso do nickname, o jogo pergunta a um servidor pequeno em `127.0.0.1`, pelo 
 - Compartilhar uma captura sempre pede confirmação. O código que permite tirar a foto do ar fica em `state.json`.
 - O que o jogador apaga vai para a lixeira do sistema.
 
+## Atualizações
+
+O `update.rs` consulta `launcher/latest.json` quando o launcher abre. O anúncio traz a versão, o tamanho, o SHA-256 e uma assinatura RSA-PSS, conferida com a chave pública que está em `update-key.pem`. O jogador escolhe quando atualizar.
+
+O Windows não deixa um programa trocar o próprio arquivo enquanto roda, então a troca passa por uma cópia dele:
+
+1. O launcher baixa a versão nova em `<programa>.update`, confere, copia a si mesmo como `helper.exe` e fecha.
+2. A cópia confere tudo de novo, guarda a versão anterior, coloca a nova no lugar e abre.
+3. A versão nova avisa quando a janela aparece. Se ela fechar antes, ou não avisar em 30 segundos, a anterior volta.
+
+`transaction.json` anota cada passo, para uma troca interrompida terminar ou ser desfeita na próxima abertura. Os nomes e o formato são os do launcher em C++, por isso o 3.x consegue passar para este. Uma versão com letras, como `4.1.0-dev`, nunca se atualiza.
+
+`cargo test -p eternal-core --features update-test --test update` faz trocas de verdade em pastas temporárias, com outra chave e um servidor local.
+
+## Quem vem do launcher em C++
+
+A pasta de dados é a mesma, então conta, mods, mundos e capturas continuam no lugar. O `previous.rs` arruma o que falta quando o launcher abre:
+
+- Pastas que ficavam soltas até a 3.2.1 mudam para o lugar atual. Se um jogo estiver aberto, o lugar antigo continua valendo.
+- A pasta que o jogador escolheu para o Eternal Realms continua sendo usada.
+- A 1.8.9 vira uma instalação da estante, na mesma pasta de antes.
+- Na primeira vez, a janela abre no lado do Eternal Realms.
+
 ## Registros
 
 `logs/launcher-<data>.log` tem um arquivo para cada vez que o launcher abriu. Cada linha traz a hora, o nível e a área: launcher, config, conta, rede, arquivos, preparo, mods, jogo ou tela.
