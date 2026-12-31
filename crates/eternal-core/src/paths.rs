@@ -5,6 +5,7 @@
 //! account/                    saved sessions
 //! instances/<id>/             one folder per installation: instance.json and minecraft/
 //! games/eternal/              the group's modpack, in the same place as previous versions
+//! games/vanilla-1.8.9/        the 1.8.9 of versions 3.x, when there was one
 //! shared/                     versions, libraries, assets and natives used by every installation
 //! java/<component>/           Java runtimes
 //! cache/                      safe to delete
@@ -18,18 +19,30 @@ use std::path::{Path, PathBuf};
 #[derive(Clone, Debug)]
 pub struct Paths {
     pub data: PathBuf,
+    /// Where the player told an earlier version to keep Eternal Realms.
+    realms: Option<PathBuf>,
 }
 
 impl Paths {
+    pub fn at(data: impl Into<PathBuf>) -> Self {
+        let data = data.into();
+        let settings = std::fs::read(data.join("settings.json")).ok();
+        let settings: Option<serde_json::Value> = settings.and_then(|bytes| serde_json::from_slice(&bytes).ok());
+        let chosen = settings.and_then(|settings| Some(PathBuf::from(settings.get("gameDirectory")?.as_str()?)));
+        // Inside the data folder it is one of the usual places, which may have changed name.
+        let realms = chosen.filter(|folder| folder.is_absolute() && folder.is_dir() && !folder.starts_with(&data));
+        Self { data, realms }
+    }
+
     /// `ETERNAL_DATA_DIR` when set, else a `dados` folder next to the program (portable use),
     /// else the system's place:
     /// `%APPDATA%\.eternal-launcher` on Windows and `~/.local/share/eternal-launcher` on Linux.
     pub fn system() -> Self {
         if let Some(custom) = std::env::var_os("ETERNAL_DATA_DIR").filter(|value| !value.is_empty()) {
-            return Self { data: custom.into() };
+            return Self::at(custom);
         }
         if let Some(portable) = std::env::current_exe().ok().and_then(|program| portable(&program)) {
-            return Self { data: portable };
+            return Self::at(portable);
         }
         let folder = |name: &str| std::env::var_os(name).filter(|value| !value.is_empty()).map(PathBuf::from);
         let data = if cfg!(windows) {
@@ -40,14 +53,23 @@ impl Paths {
                 .unwrap_or_else(|| folder("HOME").unwrap_or_default().join(".local/share"))
                 .join("eternal-launcher")
         };
-        Self { data }
+        Self::at(data)
     }
 
     pub fn instances(&self) -> PathBuf {
         self.data.join("instances")
     }
     pub fn realms_game(&self) -> PathBuf {
-        self.data.join("games").join("eternal")
+        self.realms.clone().unwrap_or_else(|| self.settled("games/eternal", "minecraft"))
+    }
+    /// The 1.8.9 that versions 3.x had on their own.
+    pub fn classic_game(&self) -> PathBuf {
+        self.settled("games/vanilla-1.8.9", "minecraft-1.8.9")
+    }
+    /// The place of a folder, unless it is still where versions up to 3.2.1 had it.
+    fn settled(&self, place: &str, old: &str) -> PathBuf {
+        let (place, old) = (self.data.join(place), self.data.join(old));
+        if !place.exists() && old.is_dir() { old } else { place }
     }
     pub fn account(&self) -> PathBuf {
         self.data.join("account")
@@ -96,7 +118,7 @@ impl Paths {
     /// Game folders that may already hold the same Mojang files: earlier versions of this
     /// launcher and the official one. Files are copied from them, never changed.
     pub fn reusable(&self) -> Vec<PathBuf> {
-        let mut roots = vec![self.realms_game(), self.data.join("games").join("vanilla-1.8.9")];
+        let mut roots = vec![self.realms_game(), self.classic_game()];
         let official = if cfg!(windows) { std::env::var_os("APPDATA") } else { std::env::var_os("HOME") };
         if let Some(official) = official {
             roots.push(Path::new(&official).join(".minecraft"));
@@ -141,6 +163,25 @@ mod tests {
         std::fs::create_dir_all(folder.join("dados")).unwrap();
         assert_eq!(portable(&program), Some(folder.join("dados")));
         std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn the_folder_chosen_in_an_earlier_version_is_still_used() {
+        let data = std::env::temp_dir().join(format!("eternal-chosen-{}", std::process::id()));
+        let chosen = data.with_extension("fora");
+        std::fs::create_dir_all(&chosen).unwrap();
+        let realms = |folder: &Path| {
+            std::fs::create_dir_all(&data).unwrap();
+            std::fs::write(data.join("settings.json"), serde_json::json!({ "gameDirectory": folder }).to_string()).unwrap();
+            Paths::at(&data).realms_game()
+        };
+        assert_eq!(realms(&chosen), chosen);
+        let usual = data.join("games/eternal");
+        for other in [data.join("minecraft").as_path(), chosen.join("sumiu").as_path(), Path::new("relativa"), Path::new("")] {
+            assert_eq!(realms(other), usual, "{}", other.display());
+        }
+        std::fs::remove_dir_all(data).unwrap();
+        std::fs::remove_dir_all(chosen).unwrap();
     }
 
     #[test]

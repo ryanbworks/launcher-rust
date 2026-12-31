@@ -215,7 +215,7 @@ pub(crate) fn scratch(name: &str) -> Paths {
     let data = std::env::temp_dir().join(format!("eternal-test-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&data);
     std::fs::create_dir_all(&data).unwrap();
-    Paths { data }
+    Paths::at(data)
 }
 
 #[cfg(test)]

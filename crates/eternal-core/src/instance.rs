@@ -25,6 +25,9 @@ pub struct Instance {
     /// Horizon, the game rewritten in Rust, instead of the one from Mojang.
     #[serde(default)]
     pub horizon: bool,
+    /// The 1.8.9 of versions 3.x, still in the folder where it always was.
+    #[serde(default)]
+    pub classic: bool,
     /// The picture shown on the shelf.
     #[serde(default)]
     pub cover: String,
@@ -115,6 +118,7 @@ impl Instance {
             loader: Some(Loader { kind: LoaderKind::Forge, version: Some("47.4.10".to_owned()) }),
             boost: None,
             horizon: false,
+            classic: false,
             cover: String::new(),
             memory: None,
             fullscreen: None,
@@ -140,6 +144,7 @@ impl Instance {
             loader,
             boost,
             horizon: false,
+            classic: false,
             cover: cover.to_owned(),
             memory: None,
             fullscreen: None,
@@ -164,7 +169,11 @@ impl Instance {
 
     /// The folder the game sees as its own.
     pub fn game_dir(&self, paths: &Paths) -> PathBuf {
-        if self.id == REALMS_ID { paths.realms_game() } else { self.folder(paths).join("minecraft") }
+        match self {
+            _ if self.id == REALMS_ID => paths.realms_game(),
+            _ if self.classic => paths.classic_game(),
+            _ => self.folder(paths).join("minecraft"),
+        }
     }
 
     pub fn save(&self, paths: &Paths) -> Result<()> {
@@ -190,10 +199,17 @@ impl Instance {
     /// Moves the installation, worlds included, to the launcher's own trash folder. Nothing
     /// is erased: the player can bring it back or delete it for good.
     pub fn discard(&self, paths: &Paths) -> Result<PathBuf> {
+        const OPEN: &str = "Feche o jogo antes de remover a instalação.";
         let trash = paths.trash();
         std::fs::create_dir_all(&trash)?;
+        let game = self.game_dir(paths);
+        if self.classic && game.is_dir() {
+            // From here on it is an installation like the others, with everything in its folder.
+            std::fs::rename(game, self.folder(paths).join("minecraft")).context(OPEN)?;
+            Self { classic: false, ..self.clone() }.save(paths)?;
+        }
         let target = trash.join(format!("{}-{}", self.id, now()));
-        std::fs::rename(self.folder(paths), &target).context("Feche o jogo antes de remover a instalação.")?;
+        std::fs::rename(self.folder(paths), &target).context(OPEN)?;
         log::info!(target: "launcher", "Instalação {} foi para {}", self.name, target.display());
         Ok(target)
     }

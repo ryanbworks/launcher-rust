@@ -28,6 +28,7 @@ pub mod optifine;
 pub mod paths;
 pub mod performance;
 pub mod platform;
+pub mod previous;
 pub mod profile;
 pub mod realms;
 pub mod server_list;

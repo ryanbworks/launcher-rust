@@ -357,7 +357,7 @@ mod tests {
 
     #[test]
     fn a_broken_list_is_not_written_over() {
-        let paths = scratch("broken");
+        let paths = scratch("broken-list");
         choose(&paths, &nickname("Steve")).unwrap();
         std::fs::write(file(&paths), "{").unwrap();
         assert_eq!(load(&paths).1, Some(nickname("Steve")));
