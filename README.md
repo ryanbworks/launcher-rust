@@ -11,11 +11,11 @@
 
 Launcher de Minecraft feito em Rust. Instala e abre qualquer versão do jogo, com ou sem mods, e tem uma área separada para o Eternal Realms, um servidor privado com mods.
 
-É a reescrita do [launcher que fiz em C++ e Win32](https://github.com/ryanbworks/native-game-launcher), que só rodava no Windows e abria poucas versões.
+É um projeto separado do [launcher que fiz em C++ e Win32](https://github.com/ryanbworks/native-game-launcher), que abria duas versões do jogo. Este foi escrito do zero e tomou o lugar dele no grupo a partir da versão 4.0.
 
 ![Tela inicial com as instalações e os mundos recentes](docs/images/minecraft.png)
 
-> Em desenvolvimento. Ainda não tem versão para baixar, mas dá para compilar e usar.
+**[Baixar para Windows](https://github.com/ryanbworks/launcher-rust/releases/latest)**: um executável só, sem instalador.
 
 ## O que tem aqui
 
@@ -60,6 +60,7 @@ O `eternal-core` não sabe que existe uma janela: baixa, confere, instala e abre
 - **A interface é desenhada do zero** sobre a egui: formas, botões e animações próprios. As animações dependem do tempo, não dos quadros, e param de gastar processador quando terminam.
 - **A sessão das contas é protegida** com DPAPI no Windows, e no Linux só o dono do arquivo lê. Senhas e tokens não vão para os registros.
 - **Skin no modo offline:** um servidor em `127.0.0.1`, que só existe com o jogo aberto, responde a skin escolhida com uma assinatura criada na hora.
+- **Atualização assinada e com volta:** o launcher só instala o que a chave do projeto assinou. Se a versão nova não mostrar a janela em 30 segundos, a anterior volta sozinha.
 - **Poucos pedidos ao servidor:** uma resposta traz o ranking inteiro, e as skins ficam guardadas por seis horas.
 
 O resto está em [docs/arquitetura.md](docs/arquitetura.md).
@@ -94,13 +95,13 @@ cargo clippy --workspace --all-targets
 
 São mais de 100, e cobrem de contas e downloads até a interface: os testes abrem uma janela sem tela, clicam e conferem o que aparece. Um deles garante que todo texto tenha contraste suficiente, e outro que toda animação chega ao fim.
 
-O CI roda tudo no Windows e no Linux, e desenha cada tela em PNG para achar as que quebram.
+O CI roda tudo no Windows e no Linux, e desenha cada tela em PNG para achar as que quebram. No Windows ele também faz atualizações de verdade, incluindo as que dão errado: uma versão que fecha, uma que trava, um arquivo trocado no caminho e uma assinatura de outra chave.
 
 ## O que falta
 
 - Testar no uso diário no Linux. Por enquanto, lá ele só é compilado e testado pelo CI.
 - Testar o login da Microsoft e o [Horizon](https://github.com/horizon-rust/horizon), o Minecraft refeito em Rust, com contas de verdade.
-- Trazer do launcher em C++ a atualização automática, as conquistas e o ícone na bandeja.
+- Trazer do launcher em C++ as conquistas e o ícone na bandeja.
 
 ## Licença
 
