@@ -663,7 +663,7 @@ fn plays_for_real() {
     let mut window: Window = Harness::builder().with_size(vec2(1280.0, 800.0)).build_ui_state(
         |ui, state| match state {
             Some(app) => App::show(app, ui),
-            None => *state = Some(App::new(ui.ctx(), Paths::system())),
+            None => *state = Some(App::new(ui.ctx(), Paths::system(), None)),
         },
         None,
     );

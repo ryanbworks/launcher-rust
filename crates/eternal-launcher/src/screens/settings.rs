@@ -3,6 +3,7 @@
 use super::{hairline, logs};
 use crate::app::{App, Load, Screen};
 use crate::theme;
+use crate::updates::{self, Update};
 use crate::widgets::{self, Button, Field, Icon, Look, area, field, line, segments, switch};
 use eframe::egui::{Align2, Rect, Ui, pos2, vec2};
 use eternal_core::journal;
@@ -112,8 +113,23 @@ fn general(app: &mut App, ui: &mut Ui, rows: &mut Rows) {
     if button.show(ui, area(rect.right() - width, rect.center().y - 22.0, width, 44.0), &theme::accent()) {
         app.report(platform::open_external(app.paths.data.as_os_str()));
     }
-    let about = format!("Eternal Launcher {LAUNCHER_VERSION}. Projeto independente, sem ligação com a Mojang ou a Microsoft.");
-    ui.painter().text(rect.left_bottom() + vec2(0.0, 26.0), Align2::LEFT_CENTER, about, theme::body(13.0), theme::faint());
+    let (label, look) = match &app.update {
+        Update::Looking => ("Procurando".to_owned(), Look::Plain),
+        Update::Installing(_) => ("Atualizando".to_owned(), Look::Plain),
+        Update::Found(release) => (format!("Atualizar para {}", release.version), Look::Primary),
+        Update::Unknown | Update::Latest => ("Procurar atualização".to_owned(), Look::Plain),
+    };
+    let free = !matches!(app.update, Update::Looking | Update::Installing(_));
+    let button = Button::new(&label, look).id("update").enabled(free);
+    let width = button.width(ui.painter());
+    let title = format!("Eternal Launcher {LAUNCHER_VERSION} {}", env!("ETERNAL_CODENAME"));
+    let rect = rows.row(ui, &title, "Projeto independente, sem ligação com a Mojang ou a Microsoft.", width);
+    if button.show(ui, area(rect.right() - width, rect.center().y - 22.0, width, 44.0), &theme::accent()) {
+        match app.update {
+            Update::Found(_) => updates::install(app),
+            _ => updates::look(app, true),
+        }
+    }
 }
 
 fn game(app: &mut App, ui: &mut Ui, rows: &mut Rows) {

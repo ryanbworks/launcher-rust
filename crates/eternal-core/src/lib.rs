@@ -36,6 +36,7 @@ pub mod skins;
 pub mod state;
 pub mod storage;
 pub mod task;
+pub mod update;
 pub mod versions;
 
 pub use anyhow::{Error, Result};

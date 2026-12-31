@@ -7,6 +7,16 @@ rust-version.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[features]
+# Gives the tests of updates a server, a key and versions of their own. Never on in a program
+# that is distributed.
+update-test = []
+
+[[test]]
+name = "update"
+harness = false
+required-features = ["update-test"]
+
 [dependencies]
 anyhow = "1"
 base64 = "0.22"
@@ -30,10 +40,12 @@ libc = "0.2"
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
+    "Win32_Security",
     "Win32_Security_Cryptography",
     "Win32_Storage_FileSystem",
     "Win32_System_Registry",
     "Win32_System_SystemInformation",
+    "Win32_System_Threading",
     "Win32_System_Time",
     "Win32_UI_WindowsAndMessaging",
 ] }

@@ -1,8 +1,9 @@
 //! Draws every screen with sample data into PNG files, without touching the player's
 //! folder or the network. Used to review the design and to test on machines with no display.
 
-use crate::app::{App, Detail, Dialog, Load, Recent, Screen};
+use crate::app::{App, Detail, Dialog, Load, Offer, Recent, Screen};
 use crate::play::Play;
+use crate::updates::Update;
 use eframe::egui::{ColorImage, Context, Ui, ViewportCommand};
 use eternal_core::account::{Account, EternalSession, MicrosoftSession, offline_uuid};
 use eternal_core::boost::{Boost, BoostKind};
@@ -18,6 +19,7 @@ use eternal_core::platform;
 use eternal_core::realms::{Manifest, ManifestFile, News, Player, Seen};
 use eternal_core::skins::{self, Skin};
 use eternal_core::task::Task;
+use eternal_core::update::Release;
 use eternal_core::versions::{Kind, Loader, LoaderKind, OptiFine, Version};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -120,7 +122,14 @@ const SCREENS: &[(&str, Setup)] = &[
     ("8-realms-ranking", |app| app.screen = Screen::Realms(4)),
     ("9-realms-novidades", |app| app.screen = Screen::Realms(5)),
     ("10-configuracoes", |app| app.screen = Screen::Settings(0)),
-    ("10b-configuracoes-jogo", |app| app.screen = Screen::Settings(1)),
+    ("10a-configuracoes-versao-nova", |app| {
+        app.offer("Chegou a versão 9.1.0 do launcher.", Offer::Update);
+        app.update = Update::Found(Release::example("9.1.0"));
+    }),
+    ("10b-configuracoes-jogo", |app| {
+        app.notice = None;
+        app.screen = Screen::Settings(1);
+    }),
     ("10c-configuracoes-avancado", |app| app.screen = Screen::Settings(2)),
     ("10d-configuracoes-espaco", |app| app.screen = Screen::Settings(3)),
     ("10e-registros", |app| app.screen = Screen::Settings(4)),
